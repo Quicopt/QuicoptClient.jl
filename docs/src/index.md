@@ -33,7 +33,10 @@ m = Model()
 
 result = solve(m; key = "…")           # POSTs to the service; prints the result banner
 @show result.status result.objective result.solution
+result.solution["x"]                   # 4.0
 ```
+
+`result.solution` holds each variable's value under the name it has in the model, so `result.solution[name(v)]` reads any variable `v`. A variable without a name, or one of several with the same name, is listed as `x` and its column number, such as `x7`.
 
 The service needs an API key. Register at <https://quicopt.com/signup> and the key arrives by email. To keep the key out of your code, set the environment variable `QUICOPT_API_KEY` instead and call `solve(m)`. Target a specific server with `solve(m; base_url = "…")`, and use `async = true` for the first call against a freshly-booted server (its worker warmup can time out a synchronous call).
 

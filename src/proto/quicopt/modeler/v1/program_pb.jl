@@ -508,10 +508,11 @@ struct VarDecl
     lower::Union{Nothing,Bound}
     upper::Union{Nothing,Bound}
     start::Float64
+    label::String
 end
-VarDecl(;name = "", axes = Vector{String}(), domain = Domain.DOMAIN_UNSPECIFIED, lower = nothing, upper = nothing, start = zero(Float64)) = VarDecl(name, axes, domain, lower, upper, start)
-PB.default_values(::Type{VarDecl}) = (;name = "", axes = Vector{String}(), domain = Domain.DOMAIN_UNSPECIFIED, lower = nothing, upper = nothing, start = zero(Float64))
-PB.field_numbers(::Type{VarDecl}) = (;name = 1, axes = 2, domain = 3, lower = 4, upper = 5, start = 6)
+VarDecl(;name = "", axes = Vector{String}(), domain = Domain.DOMAIN_UNSPECIFIED, lower = nothing, upper = nothing, start = zero(Float64), label = "") = VarDecl(name, axes, domain, lower, upper, start, label)
+PB.default_values(::Type{VarDecl}) = (;name = "", axes = Vector{String}(), domain = Domain.DOMAIN_UNSPECIFIED, lower = nothing, upper = nothing, start = zero(Float64), label = "")
+PB.field_numbers(::Type{VarDecl}) = (;name = 1, axes = 2, domain = 3, lower = 4, upper = 5, start = 6, label = 7)
 
 function PB.decode(d::PB.AbstractProtoDecoder, ::Type{<:VarDecl}, _endpos::Int=0, _group::Bool=false)
     name = ""
@@ -520,6 +521,7 @@ function PB.decode(d::PB.AbstractProtoDecoder, ::Type{<:VarDecl}, _endpos::Int=0
     lower = Ref{Union{Nothing,Bound}}(nothing)
     upper = Ref{Union{Nothing,Bound}}(nothing)
     start = zero(Float64)
+    label = ""
     while !PB.message_done(d, _endpos, _group)
         field_number, wire_type = PB.decode_tag(d)
         if field_number == 1
@@ -534,11 +536,13 @@ function PB.decode(d::PB.AbstractProtoDecoder, ::Type{<:VarDecl}, _endpos::Int=0
             PB.decode!(d, upper)
         elseif field_number == 6
             start = PB.decode(d, Float64)
+        elseif field_number == 7
+            label = PB.decode(d, String)
         else
             Base.skip(d, wire_type)
         end
     end
-    return VarDecl(name, axes[], domain, lower[], upper[], start)
+    return VarDecl(name, axes[], domain, lower[], upper[], start, label)
 end
 
 function PB.encode(e::PB.AbstractProtoEncoder, x::VarDecl)
@@ -549,6 +553,7 @@ function PB.encode(e::PB.AbstractProtoEncoder, x::VarDecl)
     !isnothing(x.lower) && PB.encode(e, 4, x.lower)
     !isnothing(x.upper) && PB.encode(e, 5, x.upper)
     x.start !== zero(Float64) && PB.encode(e, 6, x.start)
+    !isempty(x.label) && PB.encode(e, 7, x.label)
     return position(e.io) - initpos
 end
 function PB._encoded_size(x::VarDecl)
@@ -559,6 +564,7 @@ function PB._encoded_size(x::VarDecl)
     !isnothing(x.lower) && (encoded_size += PB._encoded_size(x.lower, 4))
     !isnothing(x.upper) && (encoded_size += PB._encoded_size(x.upper, 5))
     x.start !== zero(Float64) && (encoded_size += PB._encoded_size(x.start, 6))
+    !isempty(x.label) && (encoded_size += PB._encoded_size(x.label, 7))
     return encoded_size
 end
 

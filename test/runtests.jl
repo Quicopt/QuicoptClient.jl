@@ -51,6 +51,32 @@ const GOLDENS = joinpath(@__DIR__, "goldens")
         @test @allocated(QuicoptClient.encode(prog)) < 1_000 * length(bytes)
     end
 
+    # A result reports a variable under its label, so the importer sends each
+    # variable's JuMP name as its label. Expressions keep referring to the
+    # variable as `x` and its column number.
+    @testset "variables carry their JuMP names as labels" begin
+        m = Model()
+        @variable(m, x >= 0, Int)
+        @variable(m, flow[["berlin", "ulm"], 1:2] >= 0)
+        unnamed = @variable(m)
+        @variable(m, twin[1:2] >= 0, base_name = "same")
+        set_name.(twin, "same")                                # two variables, one name
+        @objective(m, Min, x + sum(flow) + unnamed + sum(twin))
+        vars = QuicoptClient.import_model(m).vars
+        @test [v.name for v in vars] == ["x$i" for i in 1:8]
+        @test [v.label for v in vars] ==
+              ["x", "flow[berlin,1]", "flow[ulm,1]", "flow[berlin,2]", "flow[ulm,2]", "", "", ""]
+
+        ids = ["x1", "x2", "x3"]
+        labels = QuicoptClient._labels
+        @test labels(["a", "", "b"], ids) == ["a", "", "b"]    # no name: reported as x2
+        @test labels(["a", "a", "b"], ids) == ["", "", "b"]    # a shared name identifies neither
+        @test labels(["x2", "x1", "b"], ids) == ["x2", "x1", "b"]   # swapped, still distinct
+        @test labels(["x2", "", "b"], ids) == ["", "", "b"]    # x2 is what the second is reported as
+        @test labels(["x2", "x3", ""], ids) == ["", "", ""]    # clearing one label clears the next
+        @test labels(["x1", "a", "x1"], ids) == ["", "a", ""]  # its own identifier says nothing new
+    end
+
     # The stochastic importer rewrite, checked structurally on its own structs:
     # a source never becomes a decision variable, its uses become source
     # references, declarations carry the distribution, and the scenario fields

@@ -188,12 +188,50 @@ end
 # ── the leaves: which variable index means what ──────────────────────────────
 
 """
+    _identifier(vi) -> Symbol
+
+The name a decision variable has inside a `Program`: `x` and its column number
+in the model. Expressions and blocks refer to the variable by it. A result
+reports the variable under its label instead ([`_labels`](@ref)).
+"""
+_identifier(vi::MOI.VariableIndex) = Symbol("x", vi.value)
+
+"""
+    _labels(names, identifiers) -> Vector{String}
+
+The label each decision variable is sent with: its name in the JuMP model, or
+`""` where that name could not tell it apart in a result.
+
+A result reports a variable under its label, or under its identifier when it
+has none, and the service requires those reported names to differ. So a
+variable gets no label when it has no name, when its name is its identifier
+anyway, when another variable has the same name, and when its name is the
+identifier a variable without a label is reported under. Clearing one label
+can cause the last case for another, hence the loop; identifiers differ from
+each other, so it ends.
+"""
+function _labels(names::Vector{String}, identifiers::Vector{String})
+    labels = [name == id ? "" : name for (name, id) in zip(names, identifiers)]
+    while true
+        reported = [isempty(label) ? id : label for (label, id) in zip(labels, identifiers)]
+        uses = Dict{String,Int}()
+        for name in reported
+            uses[name] = get(uses, name, 0) + 1
+        end
+        clashing = [i for i in eachindex(labels) if !isempty(labels[i]) && uses[reported[i]] > 1]
+        isempty(clashing) && return labels
+        labels[clashing] .= ""
+    end
+end
+
+"""
     _Leaves
 
 What each variable index of a model stands for, and so how a leaf is emitted:
 a random variable (a source reference), a permutation or lookup table handle
 (readable only through its part operator or indexing), or else a decision
-variable `x{index}`. Called on an index, it returns that leaf's `Expression`.
+variable ([`_identifier`](@ref)). Called on an index, it returns that leaf's
+`Expression`.
 """
 struct _Leaves
     sources::Dict{MOI.VariableIndex,Pair{Symbol,Any}}
@@ -209,7 +247,7 @@ function (l::_Leaves)(vi::MOI.VariableIndex)
     end
     haskey(l.tables, vi) &&
         error("the lookup table :$(l.tables[vi]) is read by indexing it, not used as a number")
-    return _var(Symbol("x", vi.value))
+    return _var(_identifier(vi))
 end
 
 """
@@ -499,16 +537,36 @@ function _con!(cons, f, s::MOI.Interval)
 end
 
 """
+    _var_decl(identifier, label, lower, upper, domain) -> VarDecl
+
+The declaration of one scalar decision variable. An infinite bound passes
+through: an unbounded direction is the service's to judge. The variable starts
+at 0 moved into its bounds, and at 0 itself when its domain has a hole, since
+0 is then always a value it can take.
+"""
+function _var_decl(identifier::String, label::String, lower, upper, domain)
+    holed = domain in (_pb.Domain.SEMICONTINUOUS, _pb.Domain.SEMIINTEGER)
+    return _pb.VarDecl(name = identifier, axes = String[], domain = domain,
+                       lower = _scalarbound(lower), upper = _scalarbound(upper),
+                       start = holed ? 0.0 : clamp(0.0, lower, upper), label = label)
+end
+
+"""
     import_model(m::JuMP.Model) -> `Program`
 
 Convert a JuMP/MOI model into a Quicopt `Program`. Reads the model at the MOI
-level: each variable becomes a scalar `VarDecl` (`:x{col}`) with its bounds and
+level: each variable becomes a scalar `VarDecl` with its bounds and
 domain (a `Semicontinuous` or `Semiinteger` set gives the domain with a hole: 0,
 or a value in the set's range); the objective and every constraint become Quicopt expressions
 (`ScalarNonlinearFunction`/affine/quadratic → the expression graph; `EqualTo` →
 `Zero`, `LessThan`/`GreaterThan`/`Interval` → `Nonneg`). The result is a flat
 `Program` (no index sets); ±Inf bounds pass through and mean unbounded in that
 direction.
+
+A result reports each variable under the name it has in the model, such as
+`x` or `flow[berlin,1]`, so `result.solution[name(v)]` is the value of the
+variable `v`. A variable without a name, and each of several variables that
+share one name, is reported as `x` and its column number instead (`x7`).
 
 Variables given a distribution with [`set_distribution`](@ref) are emitted as
 named source declarations instead of decision variables, their uses rewritten to
@@ -530,21 +588,16 @@ function import_model(m::JuMP.Model)
     ss = _structured(m)
     structs = ss === nothing ? Dict{MOI.VariableIndex,Pair{Symbol,Symbol}}() : _structure_kinds(ss)
     tables = ss === nothing ? Dict{MOI.VariableIndex,Symbol}() : Dict(vi => t.first for (vi, t) in ss.tables)
-    varname(vi) = Symbol("x", vi.value)
     var = _Leaves(srcs, structs, tables)
     handles = merge(Dict(vi => nk.first for (vi, nk) in structs), tables)
-    handle(vi) = haskey(handles, vi)
     lo, hi, dom = _domains(b, vis, srcs, handles)
 
-    vars = _pb.VarDecl[]
-    for vi in vis
-        (haskey(srcs, vi) || handle(vi)) && continue   # declared, not a decision variable
-        l, u = lo[vi], hi[vi]   # ±Inf passes through: an unbounded direction is the server's to judge
-        holed = dom[vi] in (_pb.Domain.SEMICONTINUOUS, _pb.Domain.SEMIINTEGER)
-        push!(vars, _pb.VarDecl(name = String(varname(vi)), axes = String[], domain = dom[vi],
-                                lower = _scalarbound(l), upper = _scalarbound(u),
-                                start = holed ? 0.0 : clamp(0.0, l, u)))   # 0 is in a holed domain
-    end
+    # a random variable or a structure handle is declared, not a decision variable
+    decisions = [vi for vi in vis if !haskey(srcs, vi) && !haskey(handles, vi)]
+    identifiers = [String(_identifier(vi)) for vi in decisions]
+    labels = _labels([MOI.get(b, MOI.VariableName(), vi) for vi in decisions], identifiers)
+    vars = _pb.VarDecl[_var_decl(identifier, label, lo[vi], hi[vi], dom[vi])
+                       for (vi, identifier, label) in zip(decisions, identifiers, labels)]
 
     sense = MOI.get(b, MOI.ObjectiveSense()) == MOI.MAX_SENSE ? "max" : "min"
     Fobj = MOI.get(b, MOI.ObjectiveFunctionType())
@@ -569,8 +622,7 @@ function import_model(m::JuMP.Model)
         push!(decls, _pb.SourceDecl(name = String(nm), kind = kind))
     end
 
-    taken = Set{Symbol}(varname(vi) for vi in vis if !haskey(srcs, vi) && !handle(vi)) ∪
-            Set{Symbol}(d.first for d in values(srcs))
+    taken = Set{Symbol}(Symbol.(identifiers)) ∪ Set{Symbol}(d.first for d in values(srcs))
     for nm in values(handles)
         nm in taken && error("the name :$nm of a permutation, partition or lookup table is also the " *
                              "name of a variable in this model; rename one of them")

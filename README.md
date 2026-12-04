@@ -176,7 +176,10 @@ m = Model()
 
 result = solve(m; key = "…")           # POSTs to the service; prints the result banner
 @show result.status result.objective result.solution
+result.solution["x"]                   # 4.0
 ```
+
+`result.solution` holds each variable's value under the name it has in the model, so `result.solution[name(v)]` reads any variable `v`. A variable without a name, or one of several with the same name, is listed as `x` and its column number, such as `x7`.
 
 The service needs an API key. Register at https://quicopt.com/signup and the key arrives by email. Without a key, the call fails with a message that links to the sign-up page. To keep the key out of your code, set the environment variable `QUICOPT_API_KEY` instead and call `solve(m)`. Target a specific server with `solve(m; base_url = "…")`. Tag a call with `solve(m; project = "my-project")` to attribute it to a project (per-project invoicing when one key serves several); that you wrote it in JuMP is recorded automatically.
 
