@@ -24,7 +24,7 @@ import JSON3
 
 The Quicopt service `solve` targets unless a `base_url` is given.
 """
-const DEFAULT_BASE_URL = "https://quicoptapi.pgi.fz-juelich.de"
+const DEFAULT_BASE_URL = "https://api.quicopt.com"
 
 """
     API_KEY_ENV
