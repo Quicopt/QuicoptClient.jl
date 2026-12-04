@@ -204,6 +204,14 @@ message VarDecl {
   Bound           lower  = 4;
   Bound           upper  = 5;
   double          start  = 6;
+  // The name results report this variable under, in place of `name`; empty
+  // means `name` itself. Expressions refer to a variable by `name`; `label` is
+  // never resolved, so it can be any text, typically the name the variable has
+  // in the modeling tool it was written in. The names results report must be
+  // distinct across the variables of a Program. A member of a family is
+  // reported as `label[i, j]`. A server that predates this field reports
+  // `name`.
+  string          label  = 7;
 }
 
 // A flat index set: name + concrete elements.

@@ -378,7 +378,7 @@ end
 
 result = solve(m; key = "…")
 result.objective                                  # 300.0
-[result.solution[Symbol("x", index(ship[w, c]).value)] for w in 1:3, c in 1:3]
+[result.solution[name(ship[w, c])] for w in 1:3, c in 1:3]
 # 3×3 Matrix{Float64}:
 #  25.0  10.0   0.0
 #   0.0   0.0   0.0
@@ -536,7 +536,7 @@ function _block_decls(st::_Structured, srcs, handles, lo, hi)
             (isfinite(lo[vi]) && isfinite(hi[vi])) ||
                 error("block :$nm: variable x$(vi.value) has bounds [$(lo[vi]), $(hi[vi])]; " *
                       "a block's variables need finite bounds")
-            push!(refs, _pb.VarRef(name = "x$(vi.value)", index = _index(())))
+            push!(refs, _pb.VarRef(name = String(_identifier(vi)), index = _index(())))
         end
         push!(decls, _pb.BlockDecl(name = String(nm), members = refs))
     end
